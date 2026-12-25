@@ -1,0 +1,30 @@
+name: Publish
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          mkdir site
+          cp index.html site/
+          cat parts/p* > site/617e5b080b204b8f98b78905.mp4
+          echo '0c7039524f77122bc1148f7e90bb8b90c3b44ef1cade613d8ec4af2cd15d773e  site/617e5b080b204b8f98b78905.mp4' | sha256sum -c -
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+      - id: publish
+        uses: actions/deploy-pages@v4
