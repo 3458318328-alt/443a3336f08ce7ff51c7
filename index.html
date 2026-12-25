@@ -83,57 +83,88 @@ async function play(){
  }wake()
 }
 function run(i,time){s=i;waiting=false;nav.replaceChildren();hold.hidden=false;bar.hidden=false;go.hidden=true;local.hidden=true;if(time!=null){at=time;v.currentTime=time}play()}
-function start(){if(phone&&!prepared){if(failed){download()}return}if(go.hidden)return;if(retry){retry=false;v.load()}if(s===-1){v.muted=false;run(0)}else run(s,v.currentTime||at)}
+function start(){if(phone&&!prepared&&!retry){if(failed){download()}return}if(go.hidden)return;if(retry){retry=false;if(phone){v.src=original;prepared=true}v.load()}if(s===-1){v.muted=false;run(0)}else run(s,v.currentTime||at)}
 
 const phone=/iPhone|iPod|Android.*Mobile|Windows Phone/i.test(navigator.userAgent)||(navigator.maxTouchPoints>0&&Math.min(screen.width,screen.height)<650)
 const original='617e5b080b204b8f98b78905.mp4',snowEl=$('#snow'),loading=$('#load')
 
 let opened=false,prepared=!phone,failed=false,best=0
-const chunks=[],counts=Array(27).fill(0),total=83073508,unit=3145728
+const counts=Array(7).fill(0),sizes=[1845, 3173978, 1368202, 1875138, 711776, 658947, 5011852, 3555805, 622061, 1788084, 2889693, 1716029, 1623637, 512478, 895381, 284271, 3674731, 4833453, 6657883, 2690147, 2009910, 876738, 464875, 647338, 2135385, 2237512, 830958, 633114, 504899, 1080533, 3214542, 521791, 444806, 2021411, 319779, 953439, 615936, 624846, 1000373, 2290972, 885786, 454119, 490434, 829388, 1730750, 448784, 566477, 2631670, 818790, 366488, 2208514, 3585150],total=sizes.slice(0,7).reduce((a,b)=>a+b,0)
 function busy(on){
  if(!phone)return
  loading.hidden=!on;snowEl.hidden=!on||opened
  if(opened&&on){loading.classList.add('mid');$('#msg').textContent='稍候片刻';$('#pct').textContent=''}
 }
 function paint(){
+ if(opened)return
  const loaded=counts.reduce((a,b)=>a+b,0)
- best=Math.min(prepared?100:99.9,Math.floor(1000*loaded/total)/10)
+ best=prepared?100:Math.min(99.9,Math.floor(1000*loaded/total)/10)
  loading.style.setProperty('--p',best+'%')
  $('#pct').textContent=best.toFixed(1)+'%'
- $('#msg').textContent=prepared?'方猫已到门前':loaded?'方猫正踏雪而来':'正在连接驿站'
- $('#bytes').textContent=(loaded/1048576).toFixed(1)+' / 79.2 MB'
+ $('#msg').textContent=prepared?'方猫已到门前':'方猫正踏雪而来'
+ $('#bytes').textContent=(loaded/1048576).toFixed(1)+' / '+(total/1048576).toFixed(1)+' MB'
 }
-function getPiece(i,attempt){
- return new Promise((resolve,reject)=>{
- const x=new XMLHttpRequest(),size=Math.min(unit,total-i*unit)
- let timer,done=false
- const reset=()=>{clearTimeout(timer);timer=setTimeout(()=>x.abort(),24000)}
- const end=ok=>{if(done)return;done=true;clearTimeout(timer);if(ok){chunks[i]=x.response;counts[i]=size;paint();resolve()}else reject(new Error('part '+i))}
- x.open('GET','parts/p'+String(i).padStart(2,'0')+(attempt?'?retry='+attempt:''))
- x.responseType='blob'
- x.onprogress=e=>{reset();counts[i]=Math.max(counts[i],Math.min(size,e.loaded));paint()}
- x.onload=()=>end(x.status===200&&x.response&&x.response.size===size)
- x.onabort=x.onerror=x.ontimeout=()=>end(false)
- reset();x.send()
- })
-}
-async function download(){
- failed=false;go.hidden=true;local.hidden=true;busy(true);paint()
- let next=0
- async function worker(){
- while(next<27){
- const i=next++;if(chunks[i])continue
+let cache,rate=500000
+async function piece(i){
+ const url='m/'+(i?'v'+(i-1)+'.m4s':'init.mp4')
+ const progress=n=>{if(i<7){counts[i]=Math.min(n,sizes[i]);paint()}}
+ try{const hit=await cache?.match(url);if(hit){const data=await hit.arrayBuffer();if(data.byteLength===sizes[i]){progress(data.byteLength);return data}}}catch{}
  for(let n=0;n<3;n++){
- try{await getPiece(i,n);break}catch{if(n<2)await new Promise(r=>setTimeout(r,500*(n+1)))}
+ try{
+ const start=performance.now()
+ const data=await new Promise((resolve,reject)=>{
+ const x=new XMLHttpRequest()
+ let timer
+ function tick(){clearTimeout(timer);timer=setTimeout(()=>x.abort(),15000)}
+ x.open('GET',url+(n?'?retry='+n:''));x.responseType='arraybuffer'
+ x.onprogress=e=>{tick();progress(e.loaded)}
+ x.onloadend=()=>{clearTimeout(timer);if(x.status===200&&x.response?.byteLength===sizes[i])resolve(x.response);else reject(Error(url))}
+ tick();x.send()
+ })
+ progress(data.byteLength)
+ rate=.65*rate+.35*data.byteLength*1000/Math.max(100,performance.now()-start)
+ cache?.put(url,new Response(data)).catch(()=>{})
+ return data
+ }catch(e){if(n===2)throw e}
  }
- }}
+}
+function ready(){prepared=true;paint();go.textContent='轻触启程';go.hidden=false}
+const delay=t=>new Promise(r=>setTimeout(r,t))
+async function download(){
+ go.hidden=true;busy(true);paint()
+ const mime='video/mp4; codecs="avc1.64001f, mp4a.40.2"'
+ if(!window.MediaSource||!MediaSource.isTypeSupported(mime))return nativeVideo()
+ try{cache=await caches.open('fangmao-hd-617e5b-v2')}catch{}
+ const ms=new MediaSource()
+ const open=new Promise(r=>ms.onsourceopen=r)
+ v.src=URL.createObjectURL(ms);await open
+ const sb=ms.addSourceBuffer(mime)
+ sb.timestampOffset=-.083
+ function append(data){return new Promise((resolve,reject)=>{sb.onupdateend=resolve;sb.onerror=reject;sb.appendBuffer(data)})}
+ let next=0
+ const parts=[]
+ async function worker(){while(next<7){const i=next++;parts[i]=await piece(i)}}
  await Promise.all([worker(),worker(),worker()])
- if(chunks.filter(Boolean).length!==27){
- failed=true;$('#msg').textContent='部分未载入';go.textContent='轻触续传';go.hidden=false;return
+ for(const part of parts)await append(part)
+ parts.length=0;ms.duration=236.4;ready()
+ for(let i=7;i<sizes.length;i++){
+ while(sb.buffered.length&&sb.buffered.end(sb.buffered.length-1)-v.currentTime>(rate<550000?85:45))await delay(500)
+ if(sb.buffered.length&&v.currentTime>40&&sb.buffered.start(0)<v.currentTime-35)await new Promise(r=>{sb.onupdateend=r;sb.remove(0,Math.min(185,v.currentTime-20))})
+ const data=await piece(i)
+ await append(data)
  }
- blob=URL.createObjectURL(new Blob(chunks,{type:'video/mp4'}))
- chunks.length=0;prepared=true;paint();v.src=blob
- go.textContent='轻触启程';go.hidden=false
+ ms.endOfStream()
+}
+function nativeVideo(){
+ const pos=v.currentTime,playing=s>=0&&!waiting&&!v.paused
+ v.src=original;v.preload='auto'
+ if(s>=0){v.currentTime=pos;if(playing)play();return}
+ const update=()=>{if(prepared||!v.buffered.length)return
+ const seconds=Math.min(30,v.buffered.end(0))
+ counts[0]=total*seconds/30;paint();$('#bytes').textContent=Math.floor(seconds)+' / 30 秒'
+ if(seconds>=29.8)ready()}
+ v.addEventListener('progress',update)
+ setTimeout(()=>{if(!prepared){prepared=true;busy(false);go.textContent='轻触播放';go.hidden=false}},9000)
 }
 if(!phone)v.src=original
 else{
@@ -144,7 +175,7 @@ else{
  }
 
  v.addEventListener('playing',()=>{opened=true;busy(false)})
- download()
+ download().catch(e=>{console.error(e);nativeVideo()})
 }
 function choose(j){if(s===5){if(j)location.reload();else run(2,200.83)}else if(s===3&&!j)run(5,226.32);else run(s+1)}
 function stop(){if(waiting||s<0)return;busy(false);waiting=true;v.pause();if(s<5&&Math.abs(v.currentTime-stops[s])>.06)v.currentTime=stops[s];hold.hidden=true;nav.dataset.s=s;labels[s].forEach((str,j)=>{let b=document.createElement('button');b.textContent=str;b.onclick=()=>choose(j);nav.append(b)});wake()}
