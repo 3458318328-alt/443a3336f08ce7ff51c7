@@ -23,6 +23,7 @@ jobs:
           cat parts/p* > site/617e5b080b204b8f98b78905.mp4
           echo '0c7039524f77122bc1148f7e90bb8b90c3b44ef1cade613d8ec4af2cd15d773e  site/617e5b080b204b8f98b78905.mp4' | sha256sum -c -
           mkdir site/m
+          cp -r parts site/parts
           if ! command -v ffmpeg >/dev/null; then
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends ffmpeg
